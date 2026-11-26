@@ -697,6 +697,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   .materia-nome{flex:1; min-width:0;}
   .row-tool{opacity:0; transition:opacity .12s;}
   tr:hover .row-tool, .row-tool:focus-visible{opacity:1;}
+  .row-tool.forcar{opacity:.45; color:var(--navy-3);}
+  tr:hover .row-tool.forcar{opacity:1;}
   @media (hover:none){ .row-tool{opacity:1;} }
   tr.flash td{animation:flash 2.2s ease-out;}
   @keyframes flash{0%,30%{background:#FFE7A8;} 100%{}}
@@ -1040,6 +1042,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     <input type="file" id="fileInput" accept="application/pdf,.pdf,.xlsx" multiple>
     <input type="file" id="backupInput" accept=".json,application/json">
     <input type="file" id="notasPhotoInput" accept="image/png,image/jpeg">
+    <input type="file" id="forcarInput" accept="application/pdf,.pdf">
 
     <div class="progress" id="importProgress" hidden role="status"><span class="pg-text"></span><div class="pg-bar"><i></i></div></div>
     <section class="imp-panel" id="importPanel" hidden aria-live="polite" aria-label="Importação"></section>
@@ -2343,7 +2346,7 @@ function rowHtml(r, withTurma){
   const k = esc(r.key);
   return `<tr data-key="${k}">
     ${withTurma ? `<td class="col-turma"><button class="link" data-act="goto-row" data-key="${k}" title="Abrir a turma">${esc(turmaNome(r.turma))}</button></td>` : ''}
-    <td class="col-materia"><div class="cell-flex"><span class="materia-nome">${esc(r.disciplina)}</span>${dov.nome ? `<span class="tag tag-edit" title="Nome original: ${esc(r.disciplinaBase)}">editado</span>` : ''}<button class="icon-btn row-tool" data-act="edit-disc" data-key="${k}" title="Editar nome da matéria e CH" aria-label="Editar matéria ${esc(r.disciplina)}">${icon('edit')}</button></div>${e && e.discVerificar ? `<div class="prof-verif" title="${esc(e.discVerificar.motivo||'')}"><span>Matéria certa?</span><button class="vbtn ok" data-act="disc-ok" data-key="${k}" title="Sim, as aulas são desta matéria" aria-label="Matéria correta">${icon('check')} Sim</button><button class="vbtn no" data-act="disc-no" data-key="${k}" title="Não — mover estas aulas para outra matéria" aria-label="Matéria incorreta">${icon('x')} Não</button></div><div class="prof-hist">no arquivo: ${esc(e.discVerificar.raw)}</div>` : ''}</td>
+    <td class="col-materia"><div class="cell-flex"><span class="materia-nome">${esc(r.disciplina)}</span>${dov.nome ? `<span class="tag tag-edit" title="Nome original: ${esc(r.disciplinaBase)}">editado</span>` : ''}<button class="icon-btn row-tool" data-act="edit-disc" data-key="${k}" title="Editar nome da matéria e CH" aria-label="Editar matéria ${esc(r.disciplina)}">${icon('edit')}</button><button class="icon-btn row-tool forcar" data-act="forcar-relatorio" data-key="${k}" title="Importar um relatório direto nesta matéria (ignora o nome da turma/matéria escrito no PDF)" aria-label="Importar relatório em ${esc(r.disciplina)}">${icon('upload')}</button></div>${e && e.discVerificar ? `<div class="prof-verif" title="${esc(e.discVerificar.motivo||'')}"><span>Matéria certa?</span><button class="vbtn ok" data-act="disc-ok" data-key="${k}" title="Sim, as aulas são desta matéria" aria-label="Matéria correta">${icon('check')} Sim</button><button class="vbtn no" data-act="disc-no" data-key="${k}" title="Não — mover estas aulas para outra matéria" aria-label="Matéria incorreta">${icon('x')} Não</button></div><div class="prof-hist">no arquivo: ${esc(e.discVerificar.raw)}</div>` : ''}</td>
     <td class="col-prof"><div class="cell-flex"><span class="editable-cell prof ${r.professor?'':'prof-pendente'}" data-field="professor" tabindex="0" role="button" title="Clique para editar o professor">${profTxt}</span>${e && e.profManual ? `<span class="tag tag-edit" title="Corrigido manualmente. Valor importado: ${esc(e.profImport||'—')}">manual</span>` : ''}${ambig ? `<button class="icon-btn warn" data-act="edit-row" data-key="${k}" title="${esc(ambig.msg)}" aria-label="Conferir professor">${icon('alert')}</button>` : ''}</div>${e && e.profVerificar ? `<div class="prof-verif" title="${esc(e.profVerificar.motivo||'')}"><span>Está correto?</span><button class="vbtn ok" data-act="prof-ok" data-key="${k}" title="Sim, o professor está correto" aria-label="Professor correto">${icon('check')} Sim</button><button class="vbtn no" data-act="prof-no" data-key="${k}" title="${e.profVerificar.anterior ? 'Não — voltar para ' + esc(e.profVerificar.anterior) : 'Não — corrigir o nome aqui'}" aria-label="Professor incorreto">${icon('x')} Não</button></div>` : ''}${hist ? `<div class="prof-hist" title="Professores encontrados no último arquivo importado, do mais antigo ao mais recente">${hist.map(h=> esc(h.nome)).join(' → ')}</div>` : ''}</td>
     <td class="num">${r.ch}${dov.ch != null ? `<span class="dot-manual" title="CH editada (original: ${BASE_CH[r.key]})"></span>` : ''}</td>
     ${MESES.map(m=>{
@@ -2778,7 +2781,8 @@ async function extractPageStructured(page, pageNum, acc){
     lines.forEach(l=> l.items.forEach(it=>{ if(it.x >= hx){ const k = Math.round(it.x); freq[k] = (freq[k]||0) + 1; } }));
     const best = Object.entries(freq).sort((a,b)=> b[1] - a[1])[0];
     if(best && best[1] >= 2){ colX = +best[0]; acc.colX = colX; }
-    if(colX == null) colX = hx;
+    // só um nome na página (ex.: relatório de uma aula): a coluna começa no primeiro texto depois do limite
+    if(colX == null){ const xs = []; lines.forEach(l=> l.items.forEach(it=>{ if(it.x >= hx) xs.push(Math.round(it.x)); })); colX = xs.length ? Math.min(...xs) : hx; }
   }
   lines.forEach(l=>{
     const m = l.items.map(i=> i.str).join(" ").match(ROW_RE);
@@ -3136,7 +3140,7 @@ function planItem(it, known){
   if(p.questions.length){ p.action = 'pendente'; return; }
   // 4) validações
   if(it.source === 'pdf-relatorio' && !it.totalAulas){ p.action = 'ignorar'; p.reason = 'Nenhuma aula com data e horário encontrada no arquivo.'; return; }
-  if(e && it.lastClassTs && e.importInfo && e.importInfo.lastClassTs && it.lastClassTs < e.importInfo.lastClassTs){
+  if(!it.forced && e && it.lastClassTs && e.importInfo && e.importInfo.lastClassTs && it.lastClassTs < e.importInfo.lastClassTs){
     p.action = 'ignorar'; p.reason = `Arquivo mais antigo que os dados atuais (última aula ${fmtDate(it.lastClassTs)}; no painel ${fmtDate(e.importInfo.lastClassTs)}).`; return;
   }
   if(p.newDisc){ p.action = 'atualizar'; return; }
@@ -3197,7 +3201,7 @@ function applyItem(it){
     p.key = key;
   }
   // memória de equivalências (aprende com o que foi confirmado ou reconhecido com segurança)
-  if(it.turmaRaw && !it.turmaHint && (p.turmaConf === 'alta' || p.turmaConf === 'confirmado')) learn(db.aliases.turma, normKey(it.turmaRaw), p.turma);
+  if(it.turmaRaw && !it.turmaHint && !TURMA_NORM_LOOKUP[normKey(it.turmaRaw)] && (p.turmaConf === 'alta' || p.turmaConf === 'confirmado')) learn(db.aliases.turma, normKey(it.turmaRaw), p.turma);
   if(it.discRaw && (p.discConf === 'alta' || p.discConf === 'confirmado')){
     const base = discBase(key);
     if(normKey(it.discRaw) !== normKey(base) && normKey(it.discRaw) !== normKey(discNome(key))){
@@ -3879,6 +3883,7 @@ function openHelp(){
     <li><b>Nome da matéria / CH</b>: ${icon('edit')} ao lado da matéria. <b>Turma</b>: ${icon('edit')} ao lado do título.</li>
     <li><b>Registro completo</b> (${icon('more')}): professor, meses, histórico e “Restaurar tudo ao importado”.</li>
     <li><b>Zerar</b> (${icon('trash')}): na linha zera a matéria; ao lado do nome da turma zera a turma inteira; em <b>Professores › Zerar</b> zera um professor em todas as matérias. Você escolhe se apaga o professor, as aulas ou os dois — e pode desfazer.</li>
+    <li><b>Relatório com nome diferente</b>: passe o mouse na matéria e clique em ${icon('upload')} para importar o PDF direto nela, ignorando o nome escrito no arquivo. Da próxima vez o painel reconhece sozinho.</li>
     <li><b>Turmas e matérias</b>: <b>+ Nova turma</b> (barra lateral) cria uma turma — pode copiar as matérias de outra; <b>+ Matéria</b> (topo da tabela) adiciona uma matéria; o <b>✕</b> ao lado do nome da turma apaga a turma (turmas da grade original podem ser restauradas em + Nova turma).</li></ul>
     <h4>5. Exportar e segurança</h4>
     <p><b>Exportar</b> gera planilha, PDF geral, PDF/planilha por professor e backup completo. Tudo é salvo neste navegador; <kbd>Ctrl</kbd>+<kbd>Z</kbd> desfaz; antes de cada importação é criado um backup automático.</p></div>` });
@@ -4042,12 +4047,69 @@ function openNovaMateria(t){
     }
   });
 }
+// ---------------- Importar relatório direto numa matéria (nome divergente) ----------------
+let forcarAlvo = null;
+async function importarForcado(key, f){
+  if(!VALID_KEYS.has(key)) return;
+  if(!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf'){ toast('Escolha um PDF do “Relatório das Aulas”.', 'error'); return; }
+  if(!requireLib('pdf','leitura de PDF')) return;
+  const t = turmaOf(key);
+  const pg = showProgress(`Lendo ${f.name}…`);
+  let rec;
+  try{
+    const parsed = await readPdfText(f);
+    pg.close();
+    if(!parsed.fullText.trim()){ toast('O PDF não tem texto legível (pode ser uma imagem escaneada).', 'error'); return; }
+    const fmt = detectPdfFormat(parsed);
+    if(fmt === 'relatorio') rec = computeDetection(parsed.fullText, parsed, f.name);
+    else if(fmt === 'tabela'){
+      const r = adapterTabelaPdf(parsed, f.name);
+      if(r.records.length !== 1){ toast(`Esse arquivo tem ${r.records.length} matérias. Para ele, use a importação normal (área tracejada).`, 'error'); return; }
+      rec = r.records[0];
+    } else { toast('Formato de PDF não reconhecido. Use o “Relatório das Aulas”.', 'error'); return; }
+  }catch(err){ pg.close(); console.error(err); toast('Não foi possível ler o PDF (arquivo danificado ou protegido).', 'error'); return; }
+  if(!rec.totalAulas && !rec.profRaw){ toast('Não encontrei aulas nem professor nesse arquivo.', 'error'); return; }
+
+  const e = db.entries[key];
+  const turmaArq = resolveTurma(rec.turmaRaw);
+  const outraTurma = turmaArq && turmaArq !== t;
+  const exata = LOOKUP[normKey(t)+"||"+normKey(rec.discRaw)];
+  const avisos = [];
+  if(outraTurma) avisos.push(`O arquivo é da turma <b>${esc(turmaLabel(turmaArq))}</b>, mas as aulas vão para <b>${esc(turmaLabel(t))}</b>.`);
+  if(exata && exata !== key) avisos.push(`O nome no arquivo é igual ao da matéria <b>${esc(discNome(exata))}</b> desta turma: esta escolha vale só para este arquivo.`);
+  if(isLancada(e)) avisos.push(`A matéria já tem dados (${esc(profEfetivo(e) || 'sem professor')}, ${totalEfetivo(e)} aula(s)): as aulas serão substituídas pelas do arquivo. Correções feitas à mão continuam valendo.`);
+  const ok = await askConfirm({ title:'Importar nesta matéria?', ok:'Importar aqui',
+    html:`<div style="font-size:12.5px; line-height:1.6">
+      <b>Arquivo:</b> ${esc(f.name)}<br>
+      <b>No arquivo:</b> ${esc(rec.turmaRaw || '—')} › ${esc(rec.discRaw || '—')}<br>
+      <b>Professor:</b> ${esc(rec.profRaw || 'não identificado')} · <b>${rec.totalAulas}</b> aula(s)${rec.lastClassTs ? ' · última ' + fmtDate(rec.lastClassTs) : ''}<br>
+      <b>Vai para:</b> ${esc(discNome(key))} — ${esc(turmaLabel(t))}</div>
+      ${avisos.length ? `<div class="callout warn" style="margin-top:10px">${icon('alert')}<span>${avisos.join('<br>')}</span></div>` : ''}
+      <div class="note" style="margin-top:10px">${icon('info')}<span>O painel vai lembrar que “${esc(rec.discRaw || '')}” é esta matéria nas próximas importações${outraTurma || (exata && exata !== key) ? ' (só quando o nome não for de outra matéria/turma)' : ''}. Dá para desfazer.</span></div>` });
+  if(!ok) return;
+
+  rec.forced = true;
+  S = newSession();
+  addRecords([rec], [], []);
+  S.fileCount = 1;
+  const it = S.items[0];
+  S.turmaDec[normKey(it.turmaRaw)] = t;
+  if(outraTurma) it.turmaHint = t; // não depende do código da turma do arquivo
+  // nome cortado/genérico (várias matérias parecidas): a memória vale só para este professor
+  const sug = matchDiscFull(t, it.discRaw, it.profRaw).sugestoes || [];
+  const top = sug.length ? sug[0].score : 0;
+  const ambiguous = sug.filter(s=> s.score >= top - 0.15).length > 1;
+  S.discDec[discDecKey(it, t)] = { disc: discBase(key), ambiguous };
+  highlightKey = key;
+  startImport();
+}
 function zerarProfessor(p){ openZerar(getProfessorRows(p).map(r=> r.key), `o professor ${p}`, { mostrarTurma:true, soProf:true }); }
 
 /* =====================================================================
    AÇÕES E EVENTOS
    ===================================================================== */
 const ACTIONS = {
+  'forcar-relatorio': el=>{ forcarAlvo = el.dataset.key; $('#forcarInput').click(); },
   'nova-turma': ()=> openNovaTurma(),
   'apagar-turma': ()=> openApagarTurma(currentTurma),
   'nova-materia': ()=> openNovaMateria(currentTurma),
@@ -4153,6 +4215,7 @@ function init(){
   setupImportPanelEvents();
   $('#fileInput').addEventListener('change', function(){ const f = Array.from(this.files||[]); this.value = ''; handleFiles(f); });
   $('#backupInput').addEventListener('change', function(){ const f = this.files[0]; this.value = ''; forceCloseModal('panelOverlay'); handleBackupFile(f); });
+  $('#forcarInput').addEventListener('change', function(){ const f = this.files[0]; this.value = ''; if(f && forcarAlvo) importarForcado(forcarAlvo, f); });
   $('#notasPhotoInput').addEventListener('change', function(){ const f = this.files[0]; this.value = ''; if(f && notasPhotoTargetProfessor) handleImportProfessorPhoto(notasPhotoTargetProfessor, f); });
   $('#turmaSearch').addEventListener('input', renderSidebar);
   $('#materiaSearch').addEventListener('input', renderMain);
