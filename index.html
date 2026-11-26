@@ -550,6 +550,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   .icon-btn:hover{background:var(--line); color:var(--navy);}
   .icon-btn.warn{color:var(--atencao);}
   .icon-btn.warn:hover{background:var(--atencao-soft);}
+  .icon-btn.zerar{color:var(--muted-soft);}
+  .icon-btn.zerar:hover{background:var(--risco-soft); color:var(--risco);}
   .link{background:none; color:var(--navy-2); padding:0; font-weight:600; font-size:inherit; display:inline-flex; align-items:center; gap:4px; text-decoration:underline; text-underline-offset:2px;}
   .link:hover{color:var(--gold);}
 
@@ -1048,6 +1050,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             <button class="icon-btn sidebar-toggle" data-act="toggle-sidebar" aria-label="Mostrar lista de turmas" title="Turmas"><svg class="ic"><use href="#i-menu"/></svg></button>
             <h2 id="turmaTitle">—</h2>
             <button class="icon-btn" id="editTurmaBtn" data-act="edit-turma" title="Editar nome da turma" aria-label="Editar nome da turma"><svg class="ic"><use href="#i-edit"/></svg></button>
+            <button class="icon-btn zerar" id="zerarTurmaBtn" data-act="zerar-turma" title="Zerar esta turma (professores e/ou aulas)" aria-label="Zerar turma"><svg class="ic"><use href="#i-trash"/></svg></button>
           </div>
           <div class="sub" id="turmaSub"></div>
         </div>
@@ -2300,7 +2303,7 @@ function rowHtml(r, withTurma){
     <td class="num"><b>${r.total}</b></td>
     <td><span class="pct-wrap"><span class="pct-bar"><i style="background:var(--${s.cls});" data-w="${Math.min(100, r.pct*100)}"></i></span><span class="pct-cell">${pctDisplayStr(r.pct)}%</span></span></td>
     <td>${r.lancada ? `<span class="status-badge pill-${s.cls}"><span class="dot"></span>${s.label}</span>` : `<span class="status-badge pill-pendente"><span class="dot"></span>Pendente</span>`}</td>
-    <td class="col-acoes"><button class="icon-btn" data-act="edit-row" data-key="${k}" title="Abrir registro completo (professor, meses, histórico, restaurar)" aria-label="Abrir registro">${icon('more')}</button></td>
+    <td class="col-acoes"><div class="cell-flex"><button class="icon-btn" data-act="edit-row" data-key="${k}" title="Abrir registro completo (professor, meses, histórico, restaurar)" aria-label="Abrir registro">${icon('more')}</button>${r.lancada ? `<button class="icon-btn zerar" data-act="zerar-row" data-key="${k}" title="Zerar esta matéria (professor e/ou aulas)" aria-label="Zerar ${esc(r.disciplina)}">${icon('trash')}</button>` : ''}</div></td>
   </tr>`;
 }
 function renderRows(rows, withTurma, emptyMsg){
@@ -2320,7 +2323,7 @@ function renderTable(){
   if(!t) return;
   $('#exportProfessorBtn').hidden = true; $('#exportProfessorPdfBtn').hidden = true;
   $('#statusFilters').hidden = false; $('#materiaSearch').hidden = false;
-  $('#editTurmaBtn').hidden = false;
+  $('#editTurmaBtn').hidden = false; $('#zerarTurmaBtn').hidden = false;
   $('#turmaTitle').textContent = turmaTitulo(t);
   const st = turmaStats(t);
   $('#turmaSub').innerHTML = `<span class="mono">${esc(t)}</span> · ${TURMA_ROWS[t].length} disciplinas · CH total ${st.ch} · ${st.total} aulas dadas · ${pctDisplayStr(st.pct)}% de conclusão`;
@@ -2347,7 +2350,7 @@ function renderProfessorFilterTable(){
   const rawQ = $('#professorSearch').value.trim();
   const q = normKey(rawQ);
   $('#turmaTitle').textContent = `Professor: “${rawQ}” — todas as turmas`;
-  $('#editTurmaBtn').hidden = true; $('#statusFilters').hidden = true; $('#materiaSearch').hidden = true;
+  $('#editTurmaBtn').hidden = true; $('#zerarTurmaBtn').hidden = true; $('#statusFilters').hidden = true; $('#materiaSearch').hidden = true;
   let rows = [];
   TURMAS.forEach(turma=> TURMA_ROWS[turma].forEach(({disciplina})=>{
     const r = rowData(turma, disciplina);
@@ -2644,6 +2647,7 @@ function renderProfPanelList(){
       <div class="acts">
         <button class="btn btn-soft btn-sm" data-act="prof-search-all" data-prof="${P}" title="Ver todas as matérias deste professor">${icon('search')} Ver</button>
         <button class="btn btn-soft btn-sm" data-act="prof-rename" data-prof="${P}" title="Corrigir o nome em todas as matérias">${icon('edit')} Renomear</button>
+        <button class="btn btn-soft btn-sm" data-act="prof-zerar" data-prof="${P}" title="Apagar este professor (e/ou as aulas) de todas as matérias dele" style="color:var(--risco)">${icon('trash')} Zerar</button>
         <button class="btn btn-soft btn-sm" data-act="prof-foto" data-prof="${P}" title="Ler uma foto com as aulas deste professor">${icon('camera')} Foto</button>
         <button class="btn btn-soft btn-sm" data-act="prof-xlsx" data-prof="${P}">${icon('download')} XLSX</button>
         <button class="btn btn-soft btn-sm" data-act="prof-pdf" data-prof="${P}">${icon('download')} PDF</button>
@@ -3823,7 +3827,8 @@ function openHelp(){
     <h4>4. Corrigir dados</h4>
     <ul><li><b>Professor ou número de aulas</b>: clique na célula, digite e tecle <kbd>Enter</kbd> (<kbd>Esc</kbd> cancela).</li>
     <li><b>Nome da matéria / CH</b>: ${icon('edit')} ao lado da matéria. <b>Turma</b>: ${icon('edit')} ao lado do título.</li>
-    <li><b>Registro completo</b> (${icon('more')}): professor, meses, histórico e “Restaurar tudo ao importado”.</li></ul>
+    <li><b>Registro completo</b> (${icon('more')}): professor, meses, histórico e “Restaurar tudo ao importado”.</li>
+    <li><b>Zerar</b> (${icon('trash')}): na linha zera a matéria; ao lado do nome da turma zera a turma inteira; em <b>Professores › Zerar</b> zera um professor em todas as matérias. Você escolhe se apaga o professor, as aulas ou os dois — e pode desfazer.</li></ul>
     <h4>5. Exportar e segurança</h4>
     <p><b>Exportar</b> gera planilha, PDF geral, PDF/planilha por professor e backup completo. Tudo é salvo neste navegador; <kbd>Ctrl</kbd>+<kbd>Z</kbd> desfaz; antes de cada importação é criado um backup automático.</p></div>` });
 }
@@ -3837,10 +3842,57 @@ async function resetData(){
   commitChange("Todos os lançamentos foram limpos. As disciplinas voltaram a “Pendente”.", ()=>{ db.entries = {}; });
 }
 
+// ---------------- Zerar (matéria, turma ou professor) ----------------
+/** Apaga o professor e/ou as aulas das matérias indicadas. Nomes de turmas/matérias e equivalências ficam. */
+function zerarKeys(keys, o){
+  keys.forEach(k=>{
+    const e = db.entries[k];
+    if(!e) return;
+    if(o.prof && o.aulas){ delete db.entries[k]; return; }
+    if(o.prof){ e.profImport = null; e.profManual = null; e.profVerificar = null; e.profRejeitados = []; e.profConfirmados = []; }
+    if(o.aulas){ e.meses = {}; e.mesesManual = {}; e.importInfo = null; e.discVerificar = null; }
+    cleanupEntry(k);
+  });
+}
+/** Diálogo de confirmação com a escolha do que zerar. alvo = texto curto (ex.: "a turma 2ª PJ-B"). */
+function openZerar(keys, alvo, opts){
+  opts = opts || {};
+  keys = keys.filter(k=> isLancada(db.entries[k]));
+  if(!keys.length){ toast(`Não há professor nem aulas lançados em ${alvo}.`, 'info'); return; }
+  const aulas = keys.reduce((s,k)=> s + totalEfetivo(db.entries[k]), 0);
+  const profs = Array.from(new Set(keys.map(k=> profEfetivo(db.entries[k])).filter(Boolean)));
+  const lista = keys.length <= 6 ? `<ul style="margin:6px 0 0 18px; padding:0; font-size:12.5px;">${keys.map(k=> `<li>${esc(discNome(k))}${opts.mostrarTurma ? ' — ' + esc(turmaNome(turmaOf(k))) : ''}: ${esc(profEfetivo(db.entries[k]) || 'sem professor')}, ${totalEfetivo(db.entries[k])} aula(s)</li>`).join('')}</ul>` : '';
+  openDialog({
+    title: `Zerar ${alvo}`,
+    sub: `${keys.length} matéria(s) · ${aulas} aula(s) · ${profs.length ? profs.length + ' professor(es)' : 'sem professor'}`,
+    body: `
+      <div class="field"><span class="field-label">O que você quer apagar?</span>
+        <label class="chk" style="font-weight:500; margin:6px 0;"><input type="checkbox" id="zProf" checked> Professor${profs.length ? ` <span class="mt" style="color:var(--muted)">(${esc(profs.slice(0,3).join(', '))}${profs.length > 3 ? '…' : ''})</span>` : ''}</label>
+        <label class="chk" style="font-weight:500; margin:6px 0;"><input type="checkbox" id="zAulas" ${opts.soProf ? '' : 'checked'}> Aulas lançadas (todos os meses)</label>
+        <div class="field-err" id="eZ"></div>
+        ${lista}</div>
+      <div class="note">${icon('info')}<span>As matérias voltam a “Pendente” e podem ser importadas de novo. Nomes editados de turmas e matérias continuam iguais. ${keys.length > 1 ? 'Antes de zerar, uma cópia vai para <b>Backups automáticos</b>. ' : ''}Dá para desfazer com <b>Desfazer</b> (Ctrl+Z).</span></div>`,
+    foot: `<button class="btn btn-cancel" data-act="close-dialog">Cancelar</button><button class="btn btn-danger" id="dlgSave">${icon('trash')} Zerar</button>`,
+    onSave(){
+      const o = { prof: $('#zProf').checked, aulas: $('#zAulas').checked };
+      if(!o.prof && !o.aulas){ $('#eZ').textContent = 'Marque pelo menos uma opção.'; return false; }
+      if(keys.length > 1) autoBackup(`Antes de zerar ${alvo}`);
+      const oque = o.prof && o.aulas ? 'professor e aulas' : (o.prof ? 'professor' : 'aulas');
+      commitChange(`Zerado (${oque}): ${alvo}`, ()=> zerarKeys(keys, o), { detail: keys.map(k=> discNome(k)).join(', ') });
+    }
+  });
+}
+function zerarMateria(key){ openZerar([key], `a matéria ${discNome(key)} (${turmaNome(turmaOf(key))})`); }
+function zerarTurma(t){ if(t) openZerar(TURMA_ROWS[t].map(r=> t + "||" + r.disciplina), `a turma ${turmaNomeSidebar(t)}`); }
+function zerarProfessor(p){ openZerar(getProfessorRows(p).map(r=> r.key), `o professor ${p}`, { mostrarTurma:true, soProf:true }); }
+
 /* =====================================================================
    AÇÕES E EVENTOS
    ===================================================================== */
 const ACTIONS = {
+  'zerar-row': el=> zerarMateria(el.dataset.key),
+  'zerar-turma': ()=> zerarTurma(currentTurma),
+  'prof-zerar': el=>{ forceCloseModal('panelOverlay'); zerarProfessor(el.dataset.prof); },
   'toggle-menu': el=> toggleMenu(el.dataset.menu, el),
   'import-pdf': ()=> $('#fileInput').click(),
   'import-xlsx': ()=> $('#fileInput').click(),
