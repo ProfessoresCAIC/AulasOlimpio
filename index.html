@@ -1202,6 +1202,8 @@ function migrateRawTurmas(raw){
   if(raw.aliases) r.aliases = Object.assign({}, raw.aliases, {
     turma: Object.fromEntries(Object.entries(raw.aliases.turma || {}).map(([k,v])=> [k, migrateTurmaKey(v)])),
     disc: remap(raw.aliases.disc) });
+  if(raw.custom && Array.isArray(raw.custom.disciplinasRemovidas)) raw = Object.assign({}, raw, { custom: Object.assign({}, raw.custom, { disciplinasRemovidas: raw.custom.disciplinasRemovidas.map(migrateTurmaKey) }) });
+  if(raw.custom) r.custom = raw.custom;
   if(raw.custom && Array.isArray(raw.custom.disciplinas)) r.custom = Object.assign({}, raw.custom, { disciplinas: raw.custom.disciplinas.map(c=> c && typeof c === 'object' ? Object.assign({}, c, { turma: migrateTurmaKey(c.turma) }) : c) });
   return r;
 }
@@ -1217,6 +1219,8 @@ BASE_DATA.forEach(([turma, disciplina, ch])=>{
   BASE_CH[turma+"||"+disciplina] = ch;
 });
 const BASE_TURMAS = TURMAS.slice();                  // turmas da grade original (fixas no código)
+const BASE_ROWS = {};                                // matérias originais de cada turma da grade
+BASE_TURMAS.forEach(t=> BASE_ROWS[t] = TURMA_ROWS[t].slice());
 const CUSTOM_CAT = {};                               // categoria das turmas criadas pelo usuário
 const VALID_KEYS = new Set(Object.values(LOOKUP));   // grade + matérias criadas pelo usuário
 const BASE_KEYS = new Set(VALID_KEYS);                // só a grade fixa
@@ -1558,7 +1562,7 @@ function emptyDb(){
     // Memória de equivalências confirmadas: nome do arquivo (normalizado) → cadastro
     aliases:{ turma:{}, disc:{}, prof:{} },
     // Matérias criadas pelo usuário (além da grade fixa)
-    custom:{ disciplinas:[], turmas:[], turmasRemovidas:[] },
+    custom:{ disciplinas:[], turmas:[], turmasRemovidas:[], disciplinasRemovidas:[] },
     log:[],
     meta:{ lastSavedAt:null, lastExportAt:null, dirty:false, createdAt:new Date().toISOString() } };
 }
@@ -1629,6 +1633,8 @@ function sanitizeDb(raw){
     customTurmaIds.add(id);
     out.custom.turmas.push({ id, nome, categoria: CATEGORIA_ORDEM.includes(c.categoria) ? c.categoria : categoriaPorCodigo(id), at: typeof c.at === 'string' ? c.at.slice(0,40) : null });
   });
+  out.custom.disciplinasRemovidas = ((raw.custom && Array.isArray(raw.custom.disciplinasRemovidas)) ? raw.custom.disciplinasRemovidas : [])
+    .filter((k,i,a)=> BASE_KEYS.has(k) && a.indexOf(k) === i);
   out.custom.turmasRemovidas = ((raw.custom && Array.isArray(raw.custom.turmasRemovidas)) ? raw.custom.turmasRemovidas : [])
     .filter((t,i,a)=> BASE_TURMAS.includes(t) && a.indexOf(t) === i);
   const validTurma = t=> BASE_TURMAS.includes(t) || customTurmaIds.has(t);
@@ -1721,6 +1727,15 @@ function applyCustomTurmas(){
 }
 function applyCustomDisciplinas(){
   applyCustomTurmas();
+  const removidas = new Set(db.custom.disciplinasRemovidas || []);
+  BASE_TURMAS.forEach(t=>{
+    BASE_ROWS[t].forEach(r=>{
+      const k = t + "||" + r.disciplina, lk = normKey(t) + "||" + normKey(r.disciplina);
+      if(removidas.has(k)){ VALID_KEYS.delete(k); delete LOOKUP[lk]; }
+      else { VALID_KEYS.add(k); LOOKUP[lk] = k; BASE_CH[k] = r.ch; }
+    });
+    TURMA_ROWS[t] = BASE_ROWS[t].filter(r=> !removidas.has(t + "||" + r.disciplina)).concat(TURMA_ROWS[t].filter(r=> r.custom));
+  });
   Object.keys(TURMA_ROWS).forEach(t=>{
     TURMA_ROWS[t] = TURMA_ROWS[t].filter(r=>{
       if(!r.custom) return true;
@@ -2346,7 +2361,7 @@ function rowHtml(r, withTurma){
   const k = esc(r.key);
   return `<tr data-key="${k}">
     ${withTurma ? `<td class="col-turma"><button class="link" data-act="goto-row" data-key="${k}" title="Abrir a turma">${esc(turmaNome(r.turma))}</button></td>` : ''}
-    <td class="col-materia"><div class="cell-flex"><span class="materia-nome">${esc(r.disciplina)}</span>${dov.nome ? `<span class="tag tag-edit" title="Nome original: ${esc(r.disciplinaBase)}">editado</span>` : ''}<button class="icon-btn row-tool" data-act="edit-disc" data-key="${k}" title="Editar nome da matéria e CH" aria-label="Editar matéria ${esc(r.disciplina)}">${icon('edit')}</button><button class="icon-btn row-tool forcar" data-act="forcar-relatorio" data-key="${k}" title="Importar um relatório direto nesta matéria (ignora o nome da turma/matéria escrito no PDF)" aria-label="Importar relatório em ${esc(r.disciplina)}">${icon('upload')}</button></div>${e && e.discVerificar ? `<div class="prof-verif" title="${esc(e.discVerificar.motivo||'')}"><span>Matéria certa?</span><button class="vbtn ok" data-act="disc-ok" data-key="${k}" title="Sim, as aulas são desta matéria" aria-label="Matéria correta">${icon('check')} Sim</button><button class="vbtn no" data-act="disc-no" data-key="${k}" title="Não — mover estas aulas para outra matéria" aria-label="Matéria incorreta">${icon('x')} Não</button></div><div class="prof-hist">no arquivo: ${esc(e.discVerificar.raw)}</div>` : ''}</td>
+    <td class="col-materia"><div class="cell-flex"><span class="materia-nome">${esc(r.disciplina)}</span>${dov.nome ? `<span class="tag tag-edit" title="Nome original: ${esc(r.disciplinaBase)}">editado</span>` : ''}<button class="icon-btn row-tool" data-act="edit-disc" data-key="${k}" title="Editar nome da matéria e CH" aria-label="Editar matéria ${esc(r.disciplina)}">${icon('edit')}</button><button class="icon-btn row-tool forcar" data-act="forcar-relatorio" data-key="${k}" title="Importar um relatório direto nesta matéria (ignora o nome da turma/matéria escrito no PDF)" aria-label="Importar relatório em ${esc(r.disciplina)}">${icon('upload')}</button><button class="icon-btn row-tool zerar" data-act="apagar-materia" data-key="${k}" title="Apagar esta matéria da turma" aria-label="Apagar matéria ${esc(r.disciplina)}">${icon('x')}</button></div>${e && e.discVerificar ? `<div class="prof-verif" title="${esc(e.discVerificar.motivo||'')}"><span>Matéria certa?</span><button class="vbtn ok" data-act="disc-ok" data-key="${k}" title="Sim, as aulas são desta matéria" aria-label="Matéria correta">${icon('check')} Sim</button><button class="vbtn no" data-act="disc-no" data-key="${k}" title="Não — mover estas aulas para outra matéria" aria-label="Matéria incorreta">${icon('x')} Não</button></div><div class="prof-hist">no arquivo: ${esc(e.discVerificar.raw)}</div>` : ''}</td>
     <td class="col-prof"><div class="cell-flex"><span class="editable-cell prof ${r.professor?'':'prof-pendente'}" data-field="professor" tabindex="0" role="button" title="Clique para editar o professor">${profTxt}</span>${e && e.profManual ? `<span class="tag tag-edit" title="Corrigido manualmente. Valor importado: ${esc(e.profImport||'—')}">manual</span>` : ''}${ambig ? `<button class="icon-btn warn" data-act="edit-row" data-key="${k}" title="${esc(ambig.msg)}" aria-label="Conferir professor">${icon('alert')}</button>` : ''}</div>${e && e.profVerificar ? `<div class="prof-verif" title="${esc(e.profVerificar.motivo||'')}"><span>Está correto?</span><button class="vbtn ok" data-act="prof-ok" data-key="${k}" title="Sim, o professor está correto" aria-label="Professor correto">${icon('check')} Sim</button><button class="vbtn no" data-act="prof-no" data-key="${k}" title="${e.profVerificar.anterior ? 'Não — voltar para ' + esc(e.profVerificar.anterior) : 'Não — corrigir o nome aqui'}" aria-label="Professor incorreto">${icon('x')} Não</button></div>` : ''}${hist ? `<div class="prof-hist" title="Professores encontrados no último arquivo importado, do mais antigo ao mais recente">${hist.map(h=> esc(h.nome)).join(' → ')}</div>` : ''}</td>
     <td class="num">${r.ch}${dov.ch != null ? `<span class="dot-manual" title="CH editada (original: ${BASE_CH[r.key]})"></span>` : ''}</td>
     ${MESES.map(m=>{
@@ -2356,7 +2371,7 @@ function rowHtml(r, withTurma){
     <td class="num"><b>${r.total}</b></td>
     <td><span class="pct-wrap"><span class="pct-bar"><i style="background:var(--${s.cls});" data-w="${Math.min(100, r.pct*100)}"></i></span><span class="pct-cell">${pctDisplayStr(r.pct)}%</span></span></td>
     <td>${r.lancada ? `<span class="status-badge pill-${s.cls}"><span class="dot"></span>${s.label}</span>` : `<span class="status-badge pill-pendente"><span class="dot"></span>Pendente</span>`}</td>
-    <td class="col-acoes"><div class="cell-flex"><button class="icon-btn" data-act="edit-row" data-key="${k}" title="Abrir registro completo (professor, meses, histórico, restaurar)" aria-label="Abrir registro">${icon('more')}</button>${r.lancada ? `<button class="icon-btn zerar" data-act="zerar-row" data-key="${k}" title="Zerar esta matéria (professor e/ou aulas)" aria-label="Zerar ${esc(r.disciplina)}">${icon('trash')}</button>` : ''}</div></td>
+    <td class="col-acoes"><div class="cell-flex"><button class="icon-btn" data-act="edit-row" data-key="${k}" title="Abrir registro completo (professor, meses, histórico, restaurar)" aria-label="Abrir registro">${icon('more')}</button>${r.lancada ? `<button class="icon-btn zerar" data-act="zerar-row" data-key="${k}" title="Zerar esta matéria (professor e/ou aulas)" aria-label="Zerar ${esc(r.disciplina)}">${icon('trash')}</button>` : ''}<button class="icon-btn zerar" data-act="apagar-materia" data-key="${k}" title="Apagar esta matéria da turma" aria-label="Apagar ${esc(r.disciplina)}">${icon('x')}</button></div></td>
   </tr>`;
 }
 function renderRows(rows, withTurma, emptyMsg){
@@ -3884,7 +3899,7 @@ function openHelp(){
     <li><b>Registro completo</b> (${icon('more')}): professor, meses, histórico e “Restaurar tudo ao importado”.</li>
     <li><b>Zerar</b> (${icon('trash')}): na linha zera a matéria; ao lado do nome da turma zera a turma inteira; em <b>Professores › Zerar</b> zera um professor em todas as matérias. Você escolhe se apaga o professor, as aulas ou os dois — e pode desfazer.</li>
     <li><b>Relatório com nome diferente</b>: passe o mouse na matéria e clique em ${icon('upload')} para importar o PDF direto nela, ignorando o nome escrito no arquivo. Da próxima vez o painel reconhece sozinho.</li>
-    <li><b>Turmas e matérias</b>: <b>+ Nova turma</b> (barra lateral) cria uma turma — pode copiar as matérias de outra; <b>+ Matéria</b> (topo da tabela) adiciona uma matéria; o <b>✕</b> ao lado do nome da turma apaga a turma (turmas da grade original podem ser restauradas em + Nova turma).</li></ul>
+    <li><b>Turmas e matérias</b>: <b>+ Nova turma</b> (barra lateral) cria uma turma — pode copiar as matérias de outra; <b>+ Matéria</b> (topo da tabela) adiciona uma matéria e o <b>✕</b> no fim da linha apaga uma (as da grade original podem ser restauradas em + Matéria); o <b>✕</b> ao lado do nome da turma apaga a turma (turmas da grade original podem ser restauradas em + Nova turma).</li></ul>
     <h4>5. Exportar e segurança</h4>
     <p><b>Exportar</b> gera planilha, PDF geral, PDF/planilha por professor e backup completo. Tudo é salvo neste navegador; <kbd>Ctrl</kbd>+<kbd>Z</kbd> desfaz; antes de cada importação é criado um backup automático.</p></div>` });
 }
@@ -4032,10 +4047,13 @@ function openNovaMateria(t){
     body:`
       <div class="field"><label for="fNmNome">Nome da matéria</label><input id="fNmNome" maxlength="${MAX_TEXT}" placeholder="Ex.: PROGRAMAÇÃO DE JOGOS DIGITAIS">
         <div class="hint">Use o nome como aparece nos relatórios, se possível — assim a importação reconhece direto.</div><div class="field-err" id="eNmNome"></div></div>
-      <div class="field"><label for="fNmCh">Carga horária necessária (CH)</label><input id="fNmCh" type="number" min="1" max="5000" step="1" value="40"><div class="field-err" id="eNmCh"></div></div>`,
+      <div class="field"><label for="fNmCh">Carga horária necessária (CH)</label><input id="fNmCh" type="number" min="1" max="5000" step="1" value="40"><div class="field-err" id="eNmCh"></div></div>
+      ${materiasApagadas(t).length ? `<div class="field"><span class="field-label">Ou restaure uma matéria apagada</span><div class="cand-list">${materiasApagadas(t).map(k=> `<button type="button" class="cand" data-act="restaurar-materia" data-key="${esc(k)}"><b>${esc(discNome(k))}</b><span>CH ${BASE_CH[k] || ''}</span></button>`).join('')}</div></div>` : ''}`,
     onSave(){
       const nome = cleanText($('#fNmNome').value);
       if(!nome){ setFieldError('fNmNome', 'Informe o nome da matéria.'); return false; }
+      const apagada = materiasApagadas(t).find(k=> normKey(discBase(k)) === normKey(nome) || normKey(discNome(k)) === normKey(nome));
+      if(apagada){ setFieldError('fNmNome', 'Essa matéria foi apagada antes — use “Restaurar” abaixo.'); return false; }
       if(TURMA_ROWS[t].some(r=> normKey(r.disciplina) === normKey(nome) || normKey(discNome(t+"||"+r.disciplina)) === normKey(nome))){ setFieldError('fNmNome', 'Já existe uma matéria com esse nome nesta turma.'); return false; }
       const ch = Number($('#fNmCh').value);
       if(!Number.isInteger(ch) || ch < 1 || ch > 5000){ setFieldError('fNmCh', 'Informe um número inteiro entre 1 e 5000.'); return false; }
@@ -4046,6 +4064,36 @@ function openNovaMateria(t){
       highlightKey = t + "||" + nome;
     }
   });
+}
+// ---------------- Apagar / restaurar matéria ----------------
+function materiasApagadas(t){ return (db.custom.disciplinasRemovidas || []).filter(k=> turmaOf(k) === t); }
+async function openApagarMateria(key){
+  if(!VALID_KEYS.has(key)) return;
+  const t = turmaOf(key), base = discBase(key), e = db.entries[key];
+  const criada = (db.custom.disciplinas || []).some(c=> c.turma === t && c.disciplina === base);
+  const ok = await askConfirm({ title:`Apagar a matéria ${discNome(key)}?`, danger:true, ok:'Apagar matéria',
+    html:`A matéria <b>${esc(discNome(key))}</b> sai da turma <b>${esc(turmaLabel(t))}</b> (tabela, exportações e importações).<br><br>
+      ${isLancada(e) ? `Os lançamentos dela também são apagados: <b>${esc(profEfetivo(e) || 'sem professor')}</b>, <b>${totalEfetivo(e)}</b> aula(s).` : 'Ela não tem lançamentos.'}<br><br>
+      ${criada ? '' : 'Como é uma matéria da grade original, dá para trazê-la de volta em <b>+ Matéria › Restaurar</b>. '}${isLancada(e) ? 'Antes de apagar, uma cópia vai para <b>Backups automáticos</b>. ' : ''}Você ainda pode usar <b>Desfazer</b>.` });
+  if(!ok) return;
+  if(isLancada(e)) autoBackup(`Antes de apagar a matéria ${discNome(key)} (${turmaNome(t)})`);
+  const nome = discNome(key);
+  commitChange(`Matéria apagada: ${nome} (${turmaNome(t)})`, ()=>{
+    delete db.entries[key];
+    delete db.overrides.disciplinas[key];
+    const m = db.aliases.disc[t];
+    if(m){ Object.keys(m).forEach(k=>{ if(m[k] === base) delete m[k]; }); if(!Object.keys(m).length) delete db.aliases.disc[t]; }
+    if(criada) db.custom.disciplinas = db.custom.disciplinas.filter(c=> !(c.turma === t && c.disciplina === base));
+    else db.custom.disciplinasRemovidas = (db.custom.disciplinasRemovidas || []).concat([key]);
+    applyCustomDisciplinas();
+  });
+}
+function restaurarMateria(key){
+  commitChange(`Matéria restaurada: ${discNome(key)} (${turmaNome(turmaOf(key))})`, ()=>{
+    db.custom.disciplinasRemovidas = (db.custom.disciplinasRemovidas || []).filter(k=> k !== key);
+    applyCustomDisciplinas();
+  });
+  highlightKey = key; renderMain();
 }
 // ---------------- Importar relatório direto numa matéria (nome divergente) ----------------
 let forcarAlvo = null;
@@ -4113,6 +4161,8 @@ const ACTIONS = {
   'nova-turma': ()=> openNovaTurma(),
   'apagar-turma': ()=> openApagarTurma(currentTurma),
   'nova-materia': ()=> openNovaMateria(currentTurma),
+  'apagar-materia': el=> openApagarMateria(el.dataset.key),
+  'restaurar-materia': el=>{ modalGuards.dialogOverlay = null; forceCloseModal('dialogOverlay'); restaurarMateria(el.dataset.key); },
   'restaurar-turma': el=>{ modalGuards.dialogOverlay = null; forceCloseModal('dialogOverlay'); restaurarTurma(el.dataset.turma); },
   'zerar-row': el=> zerarMateria(el.dataset.key),
   'zerar-turma': ()=> zerarTurma(currentTurma),
